@@ -12,6 +12,7 @@ PORT = 8000
 
 METRICS = {
     "total_points": "Total points",
+    "minutes": "Minutes",
     "goals_scored": "Goals",
     "assists": "Assists",
     "clean_sheets": "Clean sheets",
