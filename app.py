@@ -35,8 +35,15 @@ METRICS = {
     "starts": "Starts",
     "expected_goals": "Expected goals",
     "expected_assists": "Expected assists",
+    "goals_plus_assists": "Goals + Assists",
+    "xg_plus_xa": "xG + xA",
     "expected_goal_involvements": "Expected goal involvements",
     "expected_goals_conceded": "Expected goals conceded",
+}
+
+METRIC_EXPRESSIONS = {
+    "goals_plus_assists": "(CAST(e.goals_scored AS REAL) + CAST(e.assists AS REAL))",
+    "xg_plus_xa": "(CAST(e.expected_goals AS REAL) + CAST(e.expected_assists AS REAL))",
 }
 
 
@@ -96,8 +103,8 @@ class AppHandler(BaseHTTPRequestHandler):
 
         search = query.get("search", [""])[0].strip()[:80]
         per90 = query.get("per90", ["0"])[0] == "1"
-        column = f'CAST("{metric}" AS REAL)'
-        value_expression = f"({column} / NULLIF(minutes, 0) * 90.0)" if per90 else column
+        expression = METRIC_EXPRESSIONS.get(metric, f'CAST(e."{metric}" AS REAL)')
+        value_expression = f"({expression} / NULLIF(e.minutes, 0) * 90.0)" if per90 else expression
         clauses = ["minutes > 0"]
         parameters = []
         if position != "all":
