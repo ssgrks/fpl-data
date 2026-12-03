@@ -1,0 +1,148 @@
+import json
+import sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+
+BASE_DIR = Path(__file__).resolve().parent
+DATABASE = BASE_DIR / "fpl_data.sqlite"
+PAGE = BASE_DIR / "index.html"
+PORT = 8000
+
+METRICS = {
+    "total_points": "Total points",
+    "goals_scored": "Goals",
+    "assists": "Assists",
+    "clean_sheets": "Clean sheets",
+    "goals_conceded": "Goals conceded",
+    "own_goals": "Own goals",
+    "penalties_saved": "Penalties saved",
+    "penalties_missed": "Penalties missed",
+    "yellow_cards": "Yellow cards",
+    "red_cards": "Red cards",
+    "saves": "Saves",
+    "bonus": "Bonus points",
+    "bps": "BPS",
+    "influence": "Influence",
+    "creativity": "Creativity",
+    "threat": "Threat",
+    "ict_index": "ICT index",
+    "clearances_blocks_interceptions": "Clearances, blocks & interceptions",
+    "recoveries": "Recoveries",
+    "tackles": "Tackles",
+    "defensive_contribution": "Defensive contribution",
+    "starts": "Starts",
+    "expected_goals": "Expected goals",
+    "expected_assists": "Expected assists",
+    "expected_goal_involvements": "Expected goal involvements",
+    "expected_goals_conceded": "Expected goals conceded",
+}
+
+
+class AppHandler(BaseHTTPRequestHandler):
+    def send_json(self, payload, status=200):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        request = urlparse(self.path)
+        if request.path == "/":
+            try:
+                body = PAGE.read_bytes()
+            except OSError:
+                self.send_error(500, "Could not read index.html")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if request.path != "/api/players":
+            self.send_error(404)
+            return
+
+        query = parse_qs(request.query)
+        metric = query.get("metric", ["total_points"])[0]
+        if metric not in METRICS:
+            self.send_json({"error": "Unknown metric"}, 400)
+            return
+
+        position = query.get("position", ["all"])[0]
+        if position not in {"all", "1", "2", "3", "4"}:
+            self.send_json({"error": "Unknown position"}, 400)
+            return
+
+        direction = query.get("direction", ["desc"])[0]
+        if direction not in {"asc", "desc"}:
+            self.send_json({"error": "Unknown sort direction"}, 400)
+            return
+
+        try:
+            limit = int(query.get("limit", ["100"])[0])
+        except ValueError:
+            self.send_json({"error": "Limit must be a number"}, 400)
+            return
+        if limit not in {25, 50, 100, 250, 1000}:
+            self.send_json({"error": "Unsupported result limit"}, 400)
+            return
+
+        search = query.get("search", [""])[0].strip()[:80]
+        per90 = query.get("per90", ["0"])[0] == "1"
+        column = f'CAST("{metric}" AS REAL)'
+        value_expression = f"({column} / NULLIF(minutes, 0) * 90.0)" if per90 else column
+        clauses = ["minutes > 0"]
+        parameters = []
+        if position != "all":
+            clauses.append("element_type = ?")
+            parameters.append(int(position))
+        if search:
+            clauses.append("(web_name LIKE ? OR first_name LIKE ? OR second_name LIKE ?)")
+            pattern = f"%{search}%"
+            parameters.extend([pattern, pattern, pattern])
+
+        sql = f"""
+            SELECT e.id, e.web_name, t.short_name AS team,
+                   p.singular_name_short AS position, e.minutes,
+                   ROUND({value_expression}, 3) AS metric_value
+            FROM elements AS e
+            LEFT JOIN teams AS t ON t.id = e.team
+            LEFT JOIN element_types AS p ON p.id = e.element_type
+            WHERE {' AND '.join(clauses)}
+            ORDER BY {value_expression} {direction.upper()}, e.total_points DESC, e.web_name COLLATE NOCASE ASC
+            LIMIT ?
+        """
+        parameters.append(limit)
+
+        try:
+            with sqlite3.connect(DATABASE) as db:
+                db.row_factory = sqlite3.Row
+                rows = [dict(row) for row in db.execute(sql, parameters)]
+        except sqlite3.Error as error:
+            self.send_json({"error": f"Database query failed: {error}"}, 500)
+            return
+
+        self.send_json({
+            "metric": METRICS[metric],
+            "per90": per90,
+            "position": position,
+            "count": len(rows),
+            "players": rows,
+        })
+
+    def log_message(self, format_string, *args):
+        print(f"{self.address_string()} - {format_string % args}")
+
+
+if __name__ == "__main__":
+    if not DATABASE.is_file():
+        raise SystemExit(f"Database not found: {DATABASE}")
+    print(f"Player rankings available at http://127.0.0.1:{PORT}")
+    ThreadingHTTPServer(("127.0.0.1", PORT), AppHandler).serve_forever()

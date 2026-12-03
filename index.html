@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Player rankings</title>
+  <style>
+    body {
+      margin: 24px auto;
+      padding: 0 16px;
+      max-width: 1000px;
+      color: #111;
+      background: #fff;
+      font: 16px Georgia, "Times New Roman", serif;
+    }
+    h1 { margin: 0 0 18px; font-size: 25px; font-weight: normal; }
+    form { margin-bottom: 14px; }
+    label { margin-right: 12px; white-space: nowrap; }
+    select, input, button { margin: 4px 0; font: 14px Arial, sans-serif; }
+    #status { margin: 10px 0; font-size: 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 15px; }
+    th, td { padding: 6px 8px; border: 1px solid #999; text-align: left; }
+    th { background: #eee; }
+    td.number, th.number { text-align: right; }
+    tbody tr:nth-child(even) { background: #f7f7f7; }
+    @media (max-width: 650px) {
+      label { display: inline-block; margin-bottom: 5px; }
+      body { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Player rankings</h1>
+
+  <form id="filters">
+    <label>Metric
+      <select id="metric">
+        <option value="total_points">Total points</option>
+        <option value="goals_scored">Goals</option>
+        <option value="assists">Assists</option>
+        <option value="clean_sheets">Clean sheets</option>
+        <option value="goals_conceded">Goals conceded</option>
+        <option value="own_goals">Own goals</option>
+        <option value="penalties_saved">Penalties saved</option>
+        <option value="penalties_missed">Penalties missed</option>
+        <option value="yellow_cards">Yellow cards</option>
+        <option value="red_cards">Red cards</option>
+        <option value="saves">Saves</option>
+        <option value="bonus">Bonus points</option>
+        <option value="bps">BPS</option>
+        <option value="influence">Influence</option>
+        <option value="creativity">Creativity</option>
+        <option value="threat">Threat</option>
+        <option value="ict_index">ICT index</option>
+        <option value="clearances_blocks_interceptions">Clearances, blocks &amp; interceptions</option>
+        <option value="recoveries">Recoveries</option>
+        <option value="tackles">Tackles</option>
+        <option value="defensive_contribution">Defensive contribution</option>
+        <option value="starts">Starts</option>
+        <option value="expected_goals">Expected goals</option>
+        <option value="expected_assists">Expected assists</option>
+        <option value="expected_goal_involvements">Expected goal involvements</option>
+        <option value="expected_goals_conceded">Expected goals conceded</option>
+      </select>
+    </label>
+    <label>Position
+      <select id="position">
+        <option value="all">All</option>
+        <option value="1">Goalkeeper</option>
+        <option value="2">Defender</option>
+        <option value="3">Midfielder</option>
+        <option value="4">Forward</option>
+      </select>
+    </label>
+    <label><input id="per90" type="checkbox"> Per 90</label>
+    <label>Order
+      <select id="direction">
+        <option value="desc">Highest first</option>
+        <option value="asc">Lowest first</option>
+      </select>
+    </label>
+    <label>Player
+      <input id="search" type="search" maxlength="80" placeholder="Search name">
+    </label>
+    <label>Rows
+      <select id="limit">
+        <option>25</option>
+        <option>50</option>
+        <option selected>100</option>
+        <option>250</option>
+        <option value="1000">All</option>
+      </select>
+    </label>
+    <button type="submit">Rank players</button>
+  </form>
+
+  <p id="status" role="status">Loading players...</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="number">Rank</th>
+          <th>Player</th>
+          <th>Team</th>
+          <th>Pos</th>
+          <th class="number">Minutes</th>
+          <th class="number" id="value-heading">Total points</th>
+        </tr>
+      </thead>
+      <tbody id="results"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const form = document.querySelector("#filters");
+    const results = document.querySelector("#results");
+    const status = document.querySelector("#status");
+    const metric = document.querySelector("#metric");
+
+    async function loadPlayers(event) {
+      if (event) event.preventDefault();
+      const params = new URLSearchParams({
+        metric: metric.value,
+        position: document.querySelector("#position").value,
+        per90: document.querySelector("#per90").checked ? "1" : "0",
+        direction: document.querySelector("#direction").value,
+        search: document.querySelector("#search").value,
+        limit: document.querySelector("#limit").value
+      });
+      status.textContent = "Loading players...";
+      results.replaceChildren();
+      try {
+        const response = await fetch(`/api/players?${params}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Request failed");
+        document.querySelector("#value-heading").textContent = data.metric + (data.per90 ? " / 90" : "");
+        for (const [index, player] of data.players.entries()) {
+          const row = document.createElement("tr");
+          const values = [index + 1, player.web_name, player.team || "-", player.position || "-", player.minutes, player.metric_value ?? "-"];
+          for (const [column, value] of values.entries()) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            if (column === 0 || column >= 4) cell.className = "number";
+            row.append(cell);
+          }
+          results.append(row);
+        }
+        status.textContent = `${data.count} players shown. Per 90 uses statistic / minutes × 90.`;
+      } catch (error) {
+        status.textContent = `Could not load players: ${error.message}`;
+      }
+    }
+
+    form.addEventListener("submit", loadPlayers);
+    loadPlayers();
+  </script>
+</body>
+</html>
