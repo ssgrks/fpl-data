@@ -104,10 +104,18 @@ class AppHandler(BaseHTTPRequestHandler):
 
         search = query.get("search", [""])[0].strip()[:80]
         per90 = query.get("per90", ["0"])[0] == "1"
+        minimum_minutes = query.get("min400", ["1"])[0]
+        if minimum_minutes not in {"0", "1"}:
+            self.send_json({"error": "Invalid minimum-minutes filter"}, 400)
+            return
         expression = METRIC_EXPRESSIONS.get(metric, f'CAST(e."{metric}" AS REAL)')
         value_expression = f"({expression} / NULLIF(e.minutes, 0) * 90.0)" if per90 else expression
-        clauses = ["minutes > 0"]
+        clauses = []
         parameters = []
+        if minimum_minutes == "1":
+            clauses.append("e.minutes >= 400")
+        elif per90:
+            clauses.append("e.minutes > 0")
         if position != "all":
             clauses.append("element_type = ?")
             parameters.append(int(position))
@@ -116,6 +124,7 @@ class AppHandler(BaseHTTPRequestHandler):
             pattern = f"%{search}%"
             parameters.extend([pattern, pattern, pattern])
 
+        where_clause = " AND ".join(clauses) if clauses else "1 = 1"
         sql = f"""
             SELECT e.id, e.web_name, t.short_name AS team,
                    p.singular_name_short AS position, e.minutes,
@@ -123,7 +132,7 @@ class AppHandler(BaseHTTPRequestHandler):
             FROM elements AS e
             LEFT JOIN teams AS t ON t.id = e.team
             LEFT JOIN element_types AS p ON p.id = e.element_type
-            WHERE {' AND '.join(clauses)}
+            WHERE {where_clause}
             ORDER BY {value_expression} {direction.upper()}, e.total_points DESC, e.web_name COLLATE NOCASE ASC
             LIMIT ?
         """

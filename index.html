@@ -77,6 +77,7 @@
       </select>
     </label>
     <label><input id="per90" type="checkbox"> Per 90</label>
+    <label><input id="minimum-minutes" type="checkbox" checked> Minimum 400 minutes</label>
     <label>Order
       <select id="direction">
         <option value="desc">Highest first</option>
@@ -127,6 +128,7 @@
         metric: metric.value,
         position: document.querySelector("#position").value,
         per90: document.querySelector("#per90").checked ? "1" : "0",
+        min400: document.querySelector("#minimum-minutes").checked ? "1" : "0",
         direction: document.querySelector("#direction").value,
         search: document.querySelector("#search").value,
         limit: document.querySelector("#limit").value
