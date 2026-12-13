@@ -17,6 +17,35 @@
     form { margin-bottom: 14px; }
     label { margin-right: 12px; white-space: nowrap; }
     select, input, button { margin: 4px 0; font: 14px Arial, sans-serif; }
+    .team-control { position: relative; display: inline-block; margin-right: 12px; }
+    #team-button { min-width: 150px; }
+    .team-panel {
+      position: absolute;
+      z-index: 10;
+      top: calc(100% + 4px);
+      left: 0;
+      width: 360px;
+      padding: 10px;
+      border: 1px solid #777;
+      background: #fff;
+      box-sizing: border-box;
+    }
+    .team-panel[hidden] { display: none; }
+    .team-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-height: 260px;
+      overflow-y: auto;
+      padding: 4px 0;
+    }
+    .team-list label {
+      display: block;
+      margin: 0;
+      padding: 5px 6px;
+      white-space: normal;
+    }
+    .team-actions { display: flex; gap: 6px; padding-top: 6px; }
+    .team-actions button { margin: 0; }
     #status { margin: 10px 0; font-size: 14px; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 15px; }
@@ -25,8 +54,10 @@
     td.number, th.number { text-align: right; }
     tbody tr:nth-child(even) { background: #f7f7f7; }
     @media (max-width: 650px) {
-      label { display: inline-block; margin-bottom: 5px; }
+      label, .team-control { display: inline-block; margin-bottom: 5px; }
       body { margin-top: 16px; }
+      .team-panel { left: 0; width: min(360px, calc(100vw - 32px)); }
+      .team-list { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -76,6 +107,16 @@
         <option value="4">Forward</option>
       </select>
     </label>
+    <div class="team-control">
+      <button id="team-button" type="button" aria-expanded="false" aria-controls="team-panel">Select teams: All</button>
+      <div id="team-panel" class="team-panel" hidden>
+        <div id="team-list" class="team-list"></div>
+        <div class="team-actions">
+          <button id="team-clear" type="button">Clear / All teams</button>
+          <button id="team-apply" type="button">Apply</button>
+        </div>
+      </div>
+    </div>
     <label><input id="per90" type="checkbox"> Per 90</label>
     <label><input id="minimum-minutes" type="checkbox" checked> Minimum 400 minutes</label>
     <label>Order
@@ -133,6 +174,9 @@
         search: document.querySelector("#search").value,
         limit: document.querySelector("#limit").value
       });
+      for (const team of document.querySelectorAll("#team-list input:checked")) {
+        params.append("team", team.value);
+      }
       status.textContent = "Loading players...";
       results.replaceChildren();
       try {
@@ -157,8 +201,65 @@
       }
     }
 
+    async function loadTeams() {
+      const response = await fetch("/api/teams");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load teams");
+      const teamList = document.querySelector("#team-list");
+      teamList.replaceChildren();
+      for (const team of data.teams) {
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = team.id;
+        checkbox.dataset.teamName = team.short_name;
+        checkbox.addEventListener("change", updateTeamButton);
+        label.append(checkbox, ` ${team.short_name}`);
+        teamList.append(label);
+      }
+    }
+
+    function updateTeamButton() {
+      const selected = [...document.querySelectorAll("#team-list input:checked")];
+      const button = document.querySelector("#team-button");
+      button.textContent = selected.length
+        ? `Select teams: ${selected.length} selected`
+        : "Select teams: All";
+    }
+
+    const teamButton = document.querySelector("#team-button");
+    const teamPanel = document.querySelector("#team-panel");
+
+    teamButton.addEventListener("click", () => {
+      const opening = teamPanel.hidden;
+      teamPanel.hidden = !opening;
+      teamButton.setAttribute("aria-expanded", String(opening));
+    });
+
+    document.querySelector("#team-clear").addEventListener("click", () => {
+      document.querySelectorAll("#team-list input").forEach((checkbox) => {
+        checkbox.checked = false;
+      });
+      updateTeamButton();
+    });
+
+    document.querySelector("#team-apply").addEventListener("click", () => {
+      teamPanel.hidden = true;
+      teamButton.setAttribute("aria-expanded", "false");
+      loadPlayers();
+    });
+
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".team-control") && !teamPanel.hidden) {
+        teamPanel.hidden = true;
+        teamButton.setAttribute("aria-expanded", "false");
+      }
+    });
+
     form.addEventListener("submit", loadPlayers);
-    loadPlayers();
+    loadTeams().then(loadPlayers).catch((error) => {
+      status.textContent = `Could not load teams: ${error.message}`;
+    });
   </script>
 </body>
 </html>

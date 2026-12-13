@@ -73,6 +73,19 @@ class AppHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if request.path == "/api/teams":
+            try:
+                with sqlite3.connect(DATABASE) as db:
+                    teams = [
+                        {"id": row[0], "name": row[1], "short_name": row[2]}
+                        for row in db.execute("SELECT id, name, short_name FROM teams ORDER BY name")
+                    ]
+            except sqlite3.Error as error:
+                self.send_json({"error": f"Database query failed: {error}"}, 500)
+                return
+            self.send_json({"teams": teams})
+            return
+
         if request.path != "/api/players":
             self.send_error(404)
             return
@@ -119,6 +132,34 @@ class AppHandler(BaseHTTPRequestHandler):
         if position != "all":
             clauses.append("element_type = ?")
             parameters.append(int(position))
+
+        selected_team_ids = query.get("team", [])
+        team_ids = []
+        for team_id in selected_team_ids:
+            try:
+                team_ids.append(int(team_id))
+            except ValueError:
+                self.send_json({"error": "Unknown team"}, 400)
+                return
+        if team_ids:
+            try:
+                with sqlite3.connect(DATABASE) as db:
+                    valid_team_ids = {
+                        row[0] for row in db.execute(
+                            "SELECT id FROM teams WHERE id IN (%s)" % ",".join("?" for _ in team_ids),
+                            team_ids,
+                        )
+                    }
+            except sqlite3.Error as error:
+                self.send_json({"error": f"Database query failed: {error}"}, 500)
+                return
+            if set(team_ids) != valid_team_ids:
+                self.send_json({"error": "Unknown team"}, 400)
+                return
+            placeholders = ", ".join("?" for _ in team_ids)
+            clauses.append(f"e.team IN ({placeholders})")
+            parameters.extend(team_ids)
+
         if search:
             clauses.append("(web_name LIKE ? OR first_name LIKE ? OR second_name LIKE ?)")
             pattern = f"%{search}%"
