@@ -119,6 +119,9 @@
     </div>
     <label><input id="per90" type="checkbox"> Per 90</label>
     <label><input id="minimum-minutes" type="checkbox" checked> Minimum 400 minutes</label>
+    <label>Max price (£m)
+      <input id="max-price" type="number" min="0" max="30" step="0.1" placeholder="No limit">
+    </label>
     <label>Order
       <select id="direction">
         <option value="desc">Highest first</option>
@@ -170,6 +173,7 @@
         position: document.querySelector("#position").value,
         per90: document.querySelector("#per90").checked ? "1" : "0",
         min400: document.querySelector("#minimum-minutes").checked ? "1" : "0",
+        max_price: document.querySelector("#max-price").value,
         direction: document.querySelector("#direction").value,
         search: document.querySelector("#search").value,
         limit: document.querySelector("#limit").value

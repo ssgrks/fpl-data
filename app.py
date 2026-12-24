@@ -117,6 +117,17 @@ class AppHandler(BaseHTTPRequestHandler):
 
         search = query.get("search", [""])[0].strip()[:80]
         per90 = query.get("per90", ["0"])[0] == "1"
+
+        max_price = query.get("max_price", [""])[0].strip()
+        if max_price:
+            try:
+                max_price_tenths = round(float(max_price) * 10)
+            except (ValueError, OverflowError):
+                self.send_json({"error": "Maximum price must be a number"}, 400)
+                return
+            if max_price_tenths < 0:
+                self.send_json({"error": "Maximum price must not be negative"}, 400)
+                return
         minimum_minutes = query.get("min400", ["1"])[0]
         if minimum_minutes not in {"0", "1"}:
             self.send_json({"error": "Invalid minimum-minutes filter"}, 400)
@@ -132,6 +143,10 @@ class AppHandler(BaseHTTPRequestHandler):
         if position != "all":
             clauses.append("element_type = ?")
             parameters.append(int(position))
+
+        if max_price:
+            clauses.append("e.now_cost <= ?")
+            parameters.append(max_price_tenths)
 
         selected_team_ids = query.get("team", [])
         team_ids = []
